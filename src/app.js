@@ -415,9 +415,22 @@ document.addEventListener('keydown', (e) => {
 // package.json— y agregar su bloque arriba de NOVEDADES)
 // ============================================================
 
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.6.0';
 
 const NOVEDADES = [
+  {
+    version: '0.6.0',
+    fecha: '18 dic 2026',
+    titulo: 'Costos con DTF por metro',
+    items: [
+      ['Nuevo', '<b>DTF por metro</b>: en Materia prima indicás cuántos estampados rinde cada metro (6 = 3 camisas por ambas caras o 6 por una). El costo de cada estampado es el costo del metro ÷ 6.'],
+      ['Nuevo', 'Cada producto tiene <b>caras estampadas</b> (0, 1 o 2) y su <b>costo se calcula solo</b>: receta (camisa) + DTF. Se actualiza cuando una compra cambia el costo del metro.'],
+      ['Nuevo', 'Productos muestra <b>costo, ganancia y margen</b>. Los presupuestos muestran la ganancia en vivo y avisan si el precio queda bajo el costo o con margen bajo.'],
+      ['Nuevo', 'Producción descuenta el DTF en metros (con decimales) y puedes anotar los <b>metros realmente usados</b> para ver el rendimiento real.'],
+      ['Nuevo', '<b>Nota del estampado</b> en cada producto del presupuesto (sale en el PDF impreso).'],
+      ['Mejora', 'El costo DTF por diseño pasó a ser solo referencial: ya no entra en los costos.'],
+    ],
+  },
   {
     version: '0.5.0',
     fecha: '17 nov 2026',
@@ -528,6 +541,20 @@ function esPedidoCerrado(p) {
 }
 
 // Fecha de hoy en hora local (YYYY-MM-DD), sin saltar de día por la zona horaria
+// Costo por estampado (DTF): costo del metro / estampados por metro
+function costoPorEstampado(m) {
+  const n = Number(m && m.estampados_por_unidad);
+  return n > 0 ? Number(m.costo_unitario) / n : 0;
+}
+
+// Ganancia y margen de un producto (usa p.costo y p.precio_base)
+function gananciaProducto(p) {
+  const precio = Number(p.precio_base) || 0;
+  const costo = Number(p.costo) || 0;
+  const g = precio - costo;
+  return { ganancia: g, margen: precio > 0 ? (g / precio) * 100 : 0, sinCosto: costo <= 0 };
+}
+
 function hoyLocal() {
   const d = new Date();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -895,6 +922,9 @@ async function viewMateriaPrima() {
       <div class="field">Nombre<input name="nombre" required placeholder="Franela blanca" /></div>
       <div class="field">Unidad<input name="unidad" required placeholder="unidad" /></div>
       <div class="field">Categoría<input name="categoria" placeholder="Textil" /></div>
+      <div class="field">Estampados por unidad <small style="color:var(--muted);">(solo DTF: ej. 6 por metro)</small>
+        <input name="estampados_por_unidad" type="number" step="0.01" min="0" placeholder="vacío = no aplica" />
+      </div>
       <button type="submit" id="material-submit-btn">Agregar</button>
       <button type="button" id="material-cancel-btn" style="display:none;background:var(--panel-2);">Cancelar</button>
     </form>
@@ -903,14 +933,19 @@ async function viewMateriaPrima() {
       una <strong>Compra</strong> de este material (el costo queda como promedio ponderado). Esta
       pantalla solo sirve para dar de alta un material nuevo o corregir su nombre/unidad/categoría.
     </p>
+    <p style="color:var(--muted);font-size:13px;">
+      <strong>DTF:</strong> cargalo en <em>metro</em> y poné cuántos estampados rinde cada metro
+      (3 camisas por ambas caras o 6 por una sola = <strong>6</strong>). El costo de cada estampado
+      es el costo del metro ÷ ese número, y se suma solo al costo de los productos que lo usan.
+    </p>
     <div id="material-msg" class="msg"></div>
     ` : ''}
     <table>
-      <tr><th>Código</th><th>Nombre</th><th>Unidad</th><th>Stock</th><th>Costo unit. (USD)</th><th>Categoría</th><th>Estado</th>${isAdmin() ? '<th></th>' : ''}</tr>
+      <tr><th>Código</th><th>Nombre</th><th>Unidad</th><th>Stock</th><th>Costo unit. (USD)</th><th>Rinde</th><th>Categoría</th><th>Estado</th>${isAdmin() ? '<th></th>' : ''}</tr>
       ${(materiales || [])
         .map(
           (m) =>
-            `<tr data-codigo="${m.codigo}"><td>${m.codigo}</td><td>${m.nombre}</td><td>${m.unidad}</td><td>${fmt(m.stock)}</td><td>${fmt(m.costo_unitario)}</td><td>${m.categoria || '-'}</td>
+            `<tr data-codigo="${m.codigo}"><td>${m.codigo}</td><td>${m.nombre}</td><td>${m.unidad}</td><td>${fmt(m.stock)}</td><td>${fmt(m.costo_unitario)}</td><td>${Number(m.estampados_por_unidad) > 0 ? `${fmt(m.estampados_por_unidad)} est./${m.unidad}<br><small style="color:var(--muted);">${fmt(costoPorEstampado(m))} USD c/u</small>` : '-'}</td><td>${m.categoria || '-'}</td>
               <td>${m.activo === false ? '<span class="badge" style="color:var(--muted);">Inactivo</span>' : '<span class="badge" style="color:var(--ok);">Activo</span>'}</td>
               ${isAdmin() ? `<td>
                 <span class="badge edit-material" style="cursor:pointer;">Editar</span>
@@ -950,6 +985,7 @@ async function viewMateriaPrima() {
       form.elements['nombre'].value = m.nombre;
       form.elements['unidad'].value = m.unidad;
       form.elements['categoria'].value = m.categoria || '';
+      form.elements['estampados_por_unidad'].value = m.estampados_por_unidad || '';
       form.elements['_editing'].value = codigo;
       codigoInput.disabled = true;
       submitBtn.textContent = 'Guardar cambios';
@@ -994,6 +1030,7 @@ async function viewMateriaPrima() {
     const payload = Object.fromEntries(fd.entries());
     const editingCodigo = payload._editing;
     delete payload._editing;
+    payload.estampados_por_unidad = payload.estampados_por_unidad ? Number(payload.estampados_por_unidad) : null;
 
     const msg = document.getElementById('material-msg');
     const query = editingCodigo
@@ -1019,7 +1056,8 @@ async function viewMateriaPrima() {
 async function viewProductos() {
   const { data: productos } = await supabase.from('productos').select('*').order('codigo');
   const { data: disenos } = await supabase.from('disenos').select('id,nombre').eq('activo', true);
-  const { data: materiales } = await supabase.from('materia_prima').select('codigo,nombre').eq('activo', true);
+  const { data: materiales } = await supabase.from('materia_prima').select('codigo,nombre,unidad,costo_unitario,estampados_por_unidad').eq('activo', true);
+  const materialesDtf = (materiales || []).filter((m) => Number(m.estampados_por_unidad) > 0);
 
   content.innerHTML = `
     <h2>Productos</h2>
@@ -1035,7 +1073,21 @@ async function viewProductos() {
         </select>
       </div>
       <div class="field">Precio base (USD)<input name="precio_base" type="number" step="0.000001" required /></div>
-      <div class="field">Costo (USD)<input name="costo" type="number" step="0.000001" value="0" /></div>
+      <div class="field">Caras estampadas
+        <select name="caras_estampadas">
+          <option value="0">0 (sin estampado)</option><option value="1">1 cara</option><option value="2">2 caras</option>
+        </select>
+      </div>
+      <div class="field">Material DTF
+        <select name="dtf_material_codigo">
+          <option value="">(ninguno)</option>
+          ${materialesDtf.map((m) => `<option value="${m.codigo}">${m.codigo} — ${m.nombre}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">Costo automático
+        <select name="costo_auto"><option value="true">Sí</option><option value="false">No (manual)</option></select>
+      </div>
+      <div class="field">Costo manual (USD)<input name="costo" type="number" step="0.000001" value="0" /></div>
       <div class="field">IVA %<input name="porcentaje_iva" type="number" step="0.01" value="16" /></div>
       <div class="field">Exento
         <select name="es_exento"><option value="false">No</option><option value="true">Sí</option></select>
@@ -1059,14 +1111,20 @@ async function viewProductos() {
       <button type="submit" id="producto-submit-btn">Agregar</button>
       <button type="button" id="producto-cancel-btn" style="display:none;background:var(--panel-2);">Cancelar</button>
     </form>
+    <p style="color:var(--muted);font-size:13px;">
+      <strong>Costo automático = receta + DTF</strong>: la receta (la camisa, etc.) más
+      (costo del metro de DTF ÷ estampados por metro) × caras estampadas. Se recalcula solo cuando
+      cambia la receta o cuando una compra cambia el costo de un material. Si lo pasás a "No (manual)",
+      se usa el costo manual. No pongas el DTF en la receta: ya se suma por las caras.
+    </p>
     <div id="producto-msg" class="msg"></div>
     ` : ''}
     <table>
-      <tr><th>Código</th><th>Nombre</th><th>Corte</th><th>Talla</th><th>Precio base</th><th>IVA%</th><th>Exento</th><th>Stock</th><th>Estado</th>${isAdmin() ? '<th></th>' : ''}</tr>
+      <tr><th>Código</th><th>Nombre</th><th>Corte</th><th>Talla</th><th>Caras</th>${isAdmin() ? '<th>Costo</th>' : ''}<th>Precio base</th>${isAdmin() ? '<th>Ganancia</th><th>Margen</th>' : ''}<th>IVA%</th><th>Exento</th><th>Stock</th><th>Estado</th>${isAdmin() ? '<th></th>' : ''}</tr>
       ${(productos || [])
         .map(
           (p) =>
-            `<tr data-codigo="${p.codigo}"><td>${p.codigo}</td><td>${p.nombre}</td><td>${p.corte || '-'}</td><td>${p.talla || '-'}</td><td>${fmt(p.precio_base)}</td><td>${p.porcentaje_iva}</td><td>${p.es_exento ? 'Sí' : 'No'}</td><td>${fmt(p.stock)}</td>
+            `<tr data-codigo="${p.codigo}"><td>${p.codigo}</td><td>${p.nombre}</td><td>${p.corte || '-'}</td><td>${p.talla || '-'}</td><td>${p.caras_estampadas || 0}</td>${isAdmin() ? `<td>${fmt(p.costo)}${p.costo_auto ? ' <small style="color:var(--muted);">auto</small>' : ''}</td>` : ''}<td>${fmt(p.precio_base)}</td>${isAdmin() ? (() => { const g = gananciaProducto(p); return g.sinCosto ? '<td colspan="2" style="color:var(--muted);">sin costo</td>' : `<td style="color:${g.ganancia < 0 ? 'var(--err)' : 'var(--ok)'};">${fmt(g.ganancia)}</td><td style="color:${g.margen < 20 ? 'var(--err)' : 'inherit'};">${g.margen.toFixed(0)}%</td>`; })() : ''}<td>${p.porcentaje_iva}</td><td>${p.es_exento ? 'Sí' : 'No'}</td><td>${fmt(p.stock)}</td>
               <td>${p.activo === false ? '<span class="badge" style="color:var(--muted);">Inactivo</span>' : '<span class="badge" style="color:var(--ok);">Activo</span>'}</td>
               ${isAdmin() ? `<td>
                 <span class="badge edit-producto" style="cursor:pointer;">Editar</span>
@@ -1124,6 +1182,9 @@ async function viewProductos() {
         form.elements['diseno_id'].value = p.diseno_id || '';
         form.elements['precio_base'].value = p.precio_base;
         form.elements['costo'].value = p.costo;
+        form.elements['caras_estampadas'].value = String(p.caras_estampadas || 0);
+        form.elements['dtf_material_codigo'].value = p.dtf_material_codigo || '';
+        form.elements['costo_auto'].value = String(!!p.costo_auto);
         form.elements['porcentaje_iva'].value = p.porcentaje_iva;
         form.elements['es_exento'].value = String(p.es_exento);
         form.elements['corte'].value = p.corte || '';
@@ -1176,6 +1237,15 @@ async function viewProductos() {
       delete payload._editing;
       payload.precio_base = Number(payload.precio_base);
       payload.costo = Number(payload.costo);
+      payload.caras_estampadas = Number(payload.caras_estampadas);
+      payload.dtf_material_codigo = payload.dtf_material_codigo || null;
+      payload.costo_auto = payload.costo_auto === 'true';
+      if (payload.caras_estampadas > 0 && !payload.dtf_material_codigo && payload.costo_auto) {
+        const m = document.getElementById('producto-msg');
+        m.className = 'msg err';
+        m.textContent = 'Elegí el Material DTF (si no aparece, cargá los "estampados por unidad" en Materia prima).';
+        return;
+      }
       payload.porcentaje_iva = Number(payload.porcentaje_iva);
       payload.es_exento = payload.es_exento === 'true';
       payload.stock = Number(payload.stock);
@@ -1435,7 +1505,7 @@ async function viewDisenos() {
       <div class="field">Código<input name="id" required placeholder="D001" /></div>
       <div class="field">Nombre<input name="nombre" required placeholder="Naruto corriendo" /></div>
       <div class="field">Tipo<input name="tipo" placeholder="DTF-TX" /></div>
-      <div class="field">Costo DTF (USD)<input name="costo_dtf" type="number" step="0.000001" value="1" /></div>
+      <div class="field">Costo DTF referencial (USD)<input name="costo_dtf" type="number" step="0.000001" value="1" /></div>
       <button type="submit" id="diseno-submit-btn">Agregar</button>
       <button type="button" id="diseno-cancel-btn" style="display:none;background:var(--panel-2);">Cancelar</button>
     </form>
@@ -1549,12 +1619,17 @@ async function viewDisenos() {
 // ============================================================
 
 async function viewProduccion() {
-  const { data: productos } = await supabase.from('productos').select('codigo,nombre').eq('activo', true);
+  const { data: productos } = await supabase.from('productos').select('codigo,nombre,caras_estampadas,dtf_material_codigo').eq('activo', true);
+  const { data: dtfMats } = await supabase.from('materia_prima').select('codigo,nombre,unidad,stock,estampados_por_unidad').not('estampados_por_unidad', 'is', null);
   const { data: lotes } = await supabase
     .from('lotes_produccion')
-    .select('codigo,fecha,producto_codigo,cantidad')
+    .select('codigo,fecha,producto_codigo,cantidad,estampados,metros_dtf')
     .order('fecha', { ascending: false })
     .limit(15);
+  const conDtf = (lotes || []).filter((l) => Number(l.metros_dtf) > 0 && Number(l.estampados) > 0);
+  const totEst = conDtf.reduce((a, l) => a + Number(l.estampados), 0);
+  const totM = conDtf.reduce((a, l) => a + Number(l.metros_dtf), 0);
+  const rendReal = totM > 0 ? totEst / totM : null;
 
   content.innerHTML = `
     <h2>Producción</h2>
@@ -1571,31 +1646,65 @@ async function viewProduccion() {
         </select>
       </div>
       <div class="field">Cantidad a producir<input name="cantidad" type="number" step="0.0001" required /></div>
+      <div class="field">Metros de DTF realmente usados <small style="color:var(--muted);">(opcional)</small>
+        <input name="metros_reales" type="number" step="0.01" min="0" placeholder="vacío = automático" />
+      </div>
       <button type="submit">Producir</button>
     </form>
+    <div id="produccion-dtf-hint" class="msg" style="display:none;"></div>
     <div id="produccion-msg" class="msg"></div>
 
     <div class="card">
       <h3>Últimos lotes</h3>
+      ${rendReal ? `<p style="color:var(--muted);font-size:13px;">Rendimiento real de DTF en estos lotes: <strong>${fmt(rendReal)}</strong> estampados por metro.</p>` : ''}
       <table>
-        <tr><th>Lote</th><th>Fecha</th><th>Producto</th><th>Cantidad</th></tr>
+        <tr><th>Lote</th><th>Fecha</th><th>Producto</th><th>Cantidad</th><th>Estampados</th><th>DTF (m)</th></tr>
         ${(lotes || [])
-          .map((l) => `<tr><td>${l.codigo}</td><td>${l.fecha}</td><td>${l.producto_codigo}</td><td>${fmt(l.cantidad)}</td></tr>`)
+          .map((l) => `<tr><td>${l.codigo}</td><td>${l.fecha}</td><td>${l.producto_codigo}</td><td>${fmt(l.cantidad)}</td><td>${l.estampados ? fmt(l.estampados) : '-'}</td><td>${l.metros_dtf ? fmt(l.metros_dtf) : '-'}</td></tr>`)
           .join('')}
       </table>
     </div>
   `;
+
+  // aviso en vivo: cuántos metros de DTF va a gastar el lote
+  const formProd = document.getElementById('form-produccion');
+  const hint = document.getElementById('produccion-dtf-hint');
+  function actualizarHintDtf() {
+    const prod = (productos || []).find((x) => x.codigo === formProd.elements['producto_codigo'].value);
+    const cant = Number(formProd.elements['cantidad'].value) || 0;
+    if (!prod || !(prod.caras_estampadas > 0) || cant <= 0) {
+      hint.style.display = 'none';
+      return;
+    }
+    const mat = (dtfMats || []).find((x) => x.codigo === prod.dtf_material_codigo);
+    if (!mat || !(Number(mat.estampados_por_unidad) > 0)) {
+      hint.className = 'msg err';
+      hint.textContent = 'Este producto tiene caras estampadas pero no tiene material DTF válido (Productos → Editar).';
+      hint.style.display = 'block';
+      return;
+    }
+    const est = prod.caras_estampadas * cant;
+    const metros = est / Number(mat.estampados_por_unidad);
+    const alcanza = Number(mat.stock) >= metros;
+    hint.className = 'msg ' + (alcanza ? 'ok' : 'err');
+    hint.textContent = `${est} estampados ≈ ${fmt(metros)} ${mat.unidad} de ${mat.codigo} (stock: ${fmt(mat.stock)})${alcanza ? '' : ' — no alcanza el stock'}.`;
+    hint.style.display = 'block';
+  }
+  formProd.elements['producto_codigo'].addEventListener('change', actualizarHintDtf);
+  formProd.elements['cantidad'].addEventListener('input', actualizarHintDtf);
 
   document.getElementById('form-produccion').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const producto_codigo = fd.get('producto_codigo');
     const cantidad = Number(fd.get('cantidad'));
+    const metrosReales = fd.get('metros_reales');
     const msg = document.getElementById('produccion-msg');
 
     const { data, error } = await supabase.rpc('producir_lote', {
       p_producto_codigo: producto_codigo,
       p_cantidad: cantidad,
+      p_metros_dtf_reales: metrosReales ? Number(metrosReales) : null,
     });
 
     if (error) {
@@ -2098,7 +2207,7 @@ async function imprimirNotaEntrega(ventaId) {
 
 async function viewPresupuestos() {
   let clientes = (await supabase.from('clientes').select('id,nombre')).data || [];
-  const { data: productos } = await supabase.from('productos').select('codigo,nombre,precio_base,porcentaje_iva,es_exento').eq('activo', true);
+  const { data: productos } = await supabase.from('productos').select('codigo,nombre,precio_base,porcentaje_iva,es_exento,costo').eq('activo', true);
   const { data: config } = await supabase.from('config_global').select('*').single();
   const { data: presupuestos } = await supabase
     .from('presupuestos')
@@ -2163,6 +2272,12 @@ async function viewPresupuestos() {
             <div>Total: <strong id="presu-resumen-total">0,00</strong> USD</div>
             <div id="presu-resumen-ves-box" style="display:none;">≈ <strong id="presu-resumen-total-ves">0,00</strong> Bs</div>
           </div>
+          ${isAdmin() ? `<div id="presu-margen-box" style="margin-top:10px;font-size:13px;color:var(--muted);">
+            Costo: <strong id="presu-resumen-costo">0,00</strong> USD ·
+            Ganancia: <strong id="presu-resumen-ganancia">0,00</strong> USD
+            (<strong id="presu-resumen-margen">0</strong>%)
+            <span id="presu-aviso-margen" style="color:var(--err);"></span>
+          </div>` : ''}
         </div>
 
         <button type="submit">Guardar presupuesto</button>
@@ -2239,12 +2354,13 @@ async function viewPresupuestos() {
   // ---- items + resumen ----
   const itemsBox = document.getElementById('presu-items');
   const productOptions = (productos || [])
-    .map((p) => `<option value="${p.codigo}" data-nombre="${p.nombre}" data-precio="${p.precio_base}" data-iva="${p.porcentaje_iva}" data-exento="${p.es_exento}">${p.codigo} — ${p.nombre}</option>`)
+    .map((p) => `<option value="${p.codigo}" data-nombre="${p.nombre}" data-precio="${p.precio_base}" data-iva="${p.porcentaje_iva}" data-exento="${p.es_exento}" data-costo="${p.costo || 0}">${p.codigo} — ${p.nombre}</option>`)
     .join('');
 
   function recalcular() {
     let subtotal = 0;
     let iva = 0;
+    let costoTotal = 0;
     itemsBox.querySelectorAll('.row').forEach((row) => {
       const sel = row.querySelector('.item-producto');
       const opt = sel.options[sel.selectedIndex];
@@ -2254,9 +2370,20 @@ async function viewPresupuestos() {
       const porcentajeIva = Number(opt.dataset.iva) || 0;
       const esExento = opt.dataset.exento === 'true';
       subtotal += precio * cantidad;
+      costoTotal += (Number(opt.dataset.costo) || 0) * cantidad;
       if (!esExento) iva += precio * cantidad * (porcentajeIva / 100);
     });
     const total = subtotal + iva;
+    // margen sobre la base imponible (el IVA no es ganancia)
+    if (document.getElementById('presu-margen-box')) {
+      const gan = subtotal - costoTotal;
+      const mar = subtotal > 0 ? (gan / subtotal) * 100 : 0;
+      document.getElementById('presu-resumen-costo').textContent = fmt(costoTotal);
+      document.getElementById('presu-resumen-ganancia').textContent = fmt(gan);
+      document.getElementById('presu-resumen-margen').textContent = mar.toFixed(0);
+      document.getElementById('presu-aviso-margen').textContent =
+        costoTotal <= 0 ? '' : gan < 0 ? ' — ¡por debajo del costo!' : mar < 20 ? ' — margen bajo' : '';
+    }
     const tasa = Number(document.getElementById('presu-tasa-input').value) || 0;
     const moneda = document.getElementById('presu-moneda-select').value;
 
@@ -2280,6 +2407,7 @@ async function viewPresupuestos() {
     row.innerHTML = `
       <select class="item-producto">${'<option value="">Producto...</option>' + productOptions}</select>
       <input class="item-cantidad" type="number" step="0.0001" placeholder="Cantidad" value="1" style="width:100px" />
+      <input class="item-nota" type="text" placeholder="Nota del estampado (ej. pecho: logo / espalda: dragón)" style="flex:1;min-width:220px" />
       <span class="remove-item">Quitar</span>
     `;
     row.querySelector('.remove-item').addEventListener('click', () => {
@@ -2353,6 +2481,7 @@ async function viewPresupuestos() {
           precio_unitario: Number(opt.dataset.precio),
           porcentaje_iva: Number(opt.dataset.iva),
           es_exento: opt.dataset.exento === 'true',
+          ...(row.querySelector('.item-nota').value.trim() ? { nota: row.querySelector('.item-nota').value.trim() } : {}),
         };
       })
       .filter(Boolean);
@@ -2400,7 +2529,7 @@ async function imprimirPresupuesto(presupuestoId) {
     .map(
       (it) => `
       <tr>
-        <td>${it.producto_codigo} — ${it.nombre || ''}</td>
+        <td>${it.producto_codigo} — ${it.nombre || ''}${it.nota ? `<br><small style="color:#666;">${esc(it.nota)}</small>` : ''}</td>
         <td style="text-align:center;">${fmt(it.cantidad)}</td>
         <td style="text-align:right;">${fmt(it.precio_unitario)}</td>
         <td style="text-align:right;">${fmt(it.precio_unitario * it.cantidad)}</td>

@@ -13,8 +13,9 @@ Corre igual en Ubuntu y en Windows.
    `maka_schema_v3.sql` (módulo de Equipos y se quita el reset total del
    sistema), `maka_schema_v4.sql` (arregla el bucle al borrar un
    presupuesto enlazado a un pedido), `maka_schema_v5.sql`
-   (etapa de producción en Pedidos), y por último `maka_schema_v6.sql`
-   (etapa «Entregado» con fecha de entrega y notificaciones de la campana).
+   (etapa de producción en Pedidos), `maka_schema_v6.sql`
+   (etapa «Entregado» con fecha de entrega y notificaciones de la campana), y por
+   último `maka_schema_v7.sql` (costos con DTF por metro).
 2. Confirmá que tu usuario y el de María ya tienen fila en `perfiles` con
    su `rol` (`admin` / `ventas`).
 
@@ -225,3 +226,11 @@ mano ni tu laptop ni la PC de María.
 - Pedidos: filtros Activos / Entregados / Todos.
 
 Al publicar una versión nueva, cambiá `APP_VERSION` y el arreglo `NOVEDADES` en `src/app.js` junto con la versión de `package.json`, y corré `gen_docs` para regenerar `docs/`.
+
+## Novedades de la v0.6.0 — costos con DTF por metro
+
+- **Materia prima**: el DTF se carga en *metro* con «estampados por unidad» (6 = 3 camisas por ambas caras o 6 por una). Costo por estampado = costo del metro ÷ 6.
+- **Productos**: «caras estampadas» (0/1/2), «material DTF» y «costo automático». Costo = receta (camisa, etc.) + DTF. No pongas el DTF en la receta. Se recalcula solo al cambiar la receta o al comprar material (promedio ponderado). Muestra costo, ganancia y margen.
+- **Presupuestos**: ganancia y margen en vivo (solo admin), aviso si baja del costo, y nota del estampado por ítem (sale en el PDF).
+- **Producción**: descuenta metros de DTF con decimales; se puede anotar los metros realmente usados para ver el rendimiento real.
+- Los productos existentes siguen con su costo manual hasta que los pases a «Costo automático: Sí».
